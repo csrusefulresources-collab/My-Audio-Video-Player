@@ -11,9 +11,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope.weight
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -67,17 +67,14 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.media3.common.Player
 import com.mirnasir.myaudiovideoplayer.accessibility.Announcer
 import com.mirnasir.myaudiovideoplayer.accessibility.Fmt
 import com.mirnasir.myaudiovideoplayer.data.MediaEntry
@@ -369,7 +366,6 @@ private fun MediaRow(
         entry.artist?.let { add("Artist $it") }
         entry.album?.let { add("Album $it") }
     }.joinToString(", ")
-    val bg = if (isCurrent) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -418,7 +414,6 @@ private fun Thumbnail(entry: MediaEntry) {
             }
         }
     }
-    val shape = RoundedCornerShape(6.dp)
     Box(Modifier.size(width = 64.dp, height = 48.dp), contentAlignment = Alignment.Center) {
         val bmp = bitmap
         if (bmp != null) {
