@@ -265,10 +265,10 @@ private fun BottomControlBar(
     val settings by vm.settings.collectAsStateWithLifecycle()
     val playing = playback.isPlaying
     val interval = settings.seekIntervalSec
-    val w = Modifier.weight(1f)
 
     // Order is fixed: Search, Previous, Rewind, Play/Pause, Forward, Next, Settings.
     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        val w = Modifier.weight(1f)
         ControlButton(Icons.Default.Search, "Search", w, onClick = {
             if (searchEnabled) onSearch() else Announcer.say("Search is turned off in Settings")
         })
