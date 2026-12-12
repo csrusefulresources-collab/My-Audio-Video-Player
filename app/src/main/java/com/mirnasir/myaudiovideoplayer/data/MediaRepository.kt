@@ -117,6 +117,21 @@ class MediaRepository(context: Context) {
         result
     }
 
+    /** Media files directly inside [folderPath], read straight from storage (needs All Files Access). */
+    suspend fun listFileFolder(folderPath: String, kind: MediaKind): List<MediaEntry> = withContext(Dispatchers.IO) {
+        try {
+            File(folderPath).listFiles()?.filter { it.isFile && MediaTypes.kindOf(it.name, null) == kind }?.map { f ->
+                MediaEntry(
+                    uri = Uri.fromFile(f), name = f.name, kind = kind, sizeBytes = f.length(),
+                    dateModifiedMs = f.lastModified()
+                )
+            } ?: emptyList()
+        } catch (t: Throwable) {
+            AppLogger.e("MediaLoad", "Could not read the folder directly", t)
+            emptyList()
+        }
+    }
+
     /** Media files directly inside a folder chosen with the system folder picker. */
     suspend fun listTreeFolder(tree: Uri, kind: MediaKind): List<MediaEntry> = withContext(Dispatchers.IO) {
         val result = ArrayList<MediaEntry>()

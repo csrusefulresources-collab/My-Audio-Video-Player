@@ -40,9 +40,9 @@ fun PlaybackOptionsScreen(vm: MainViewModel, onBack: () -> Unit) {
             RadioRow("Repeat Off", p.repeatMode == Player.REPEAT_MODE_OFF) { vm.setRepeat(Player.REPEAT_MODE_OFF) }
             RadioRow("Repeat All", p.repeatMode == Player.REPEAT_MODE_ALL) { vm.setRepeat(Player.REPEAT_MODE_ALL) }
 
-            SectionTitle("Loop")
+            SectionTitle("A-B Loop")
             SwitchRow(
-                "Loop", "Repeats the A-B section when set, otherwise the whole file.", p.loopOn
+                "A-B Loop", "Repeats the section between loop start and loop end. Needs both to be set. Separate from Repeat Mode.", p.loopOn
             ) { PlayerController.toggleLoop() }
             Text(
                 "Current position ${Fmt.spoken(p.positionMs)}. Loop start: ${p.loopAMs?.let { Fmt.spoken(it) } ?: "not set"}. Loop end: ${p.loopBMs?.let { Fmt.spoken(it) } ?: "not set"}.",

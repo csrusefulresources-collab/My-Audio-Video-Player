@@ -68,6 +68,17 @@ fun ControlButton(
     tint: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.Unspecified,
     onClick: () -> Unit
 ) {
+    val lastLong = androidx.compose.runtime.remember { LongArray(1) }
+    // Each long press runs exactly one action; repeated triggers within 600 ms are ignored.
+    val guardedLong: (() -> Unit)? = onLongClick?.let { action ->
+        {
+            val now = System.currentTimeMillis()
+            if (now - lastLong[0] > 600) {
+                lastLong[0] = now
+                action()
+            }
+        }
+    }
     Box(
         modifier = modifier
             .heightIn(min = 56.dp)
@@ -75,7 +86,7 @@ fun ControlButton(
             .combinedClickable(
                 role = Role.Button,
                 onLongClickLabel = longClickLabel,
-                onLongClick = onLongClick,
+                onLongClick = guardedLong,
                 onClick = onClick
             )
             .semantics { contentDescription = label },

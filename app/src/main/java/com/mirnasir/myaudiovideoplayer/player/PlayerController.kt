@@ -122,8 +122,9 @@ object PlayerController {
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_ENDED) {
                     val s = _state.value
-                    if (s.loopOn && !(s.loopAMs != null && s.loopBMs != null)) {
-                        player.seekTo(0)
+                    val a = s.loopAMs
+                    if (s.loopOn && a != null && s.loopBMs != null) {
+                        player.seekTo(a)
                         player.play()
                     }
                 }
@@ -166,7 +167,7 @@ object PlayerController {
                         player.seekTo(a)
                     }
                     refresh()
-                    delay(250)
+                    delay(150)
                 } else {
                     delay(1000)
                 }
@@ -315,13 +316,28 @@ object PlayerController {
         else -> "Repeat Off"
     }
 
+    /** Loop on/off. Only works once a loop start and end exist (A-B loop). Independent of repeat mode. */
     fun toggleLoop() {
-        val on = !_state.value.loopOn
-        _state.update { it.copy(loopOn = on) }
         val s = _state.value
-        val detail = if (s.loopAMs != null && s.loopBMs != null) "A to B loop" else "whole file loop"
-        Announcer.say(if (on) "Loop on, $detail" else "Loop off")
-        AppLogger.i("Playback", if (on) "Loop on ($detail)" else "Loop off")
+        if (s.loopAMs != null && s.loopBMs != null) {
+            val on = !s.loopOn
+            _state.update { it.copy(loopOn = on) }
+            Announcer.say(if (on) "Loop on" else "Loop off")
+            AppLogger.i("Playback", if (on) "A-B loop on" else "A-B loop off")
+        } else {
+            Announcer.say("Set a loop start and end first. Long press Rewind to set them.")
+        }
+    }
+
+    /** Long press on Rewind: 1st sets loop start, 2nd sets loop end and starts the loop, 3rd clears it. */
+    fun cycleLoop() {
+        val s = _state.value
+        val pos = player.currentPosition
+        when {
+            s.loopAMs == null -> setLoopStart(pos)
+            s.loopBMs == null -> setLoopEnd(pos)
+            else -> clearLoop()
+        }
     }
 
     fun setLoopStartHere() = setLoopStart(player.currentPosition)
@@ -329,7 +345,7 @@ object PlayerController {
 
     fun setLoopStart(ms: Long) {
         _state.update { it.copy(loopAMs = ms.coerceAtLeast(0L)) }
-        Announcer.say("Loop start set to ${Fmt.spoken(ms)}")
+        Announcer.say("Loop start set to ${Fmt.spoken(ms)}. Long press Rewind again to set the loop end.")
     }
 
     fun setLoopEnd(ms: Long) {

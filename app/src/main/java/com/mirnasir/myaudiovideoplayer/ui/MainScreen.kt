@@ -101,7 +101,7 @@ fun MainScreen(
 ) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val mediaItems by vm.visibleItems.collectAsStateWithLifecycle()
-    val playback by vm.playback.collectAsStateWithLifecycle()
+    val playback by vm.playbackLite.collectAsStateWithLifecycle()
     val loading by vm.loading.collectAsStateWithLifecycle()
     val external by vm.externalEntry.collectAsStateWithLifecycle()
     val query by vm.query.collectAsStateWithLifecycle()
@@ -210,7 +210,7 @@ fun MainScreen(
                         "Browse Folders and Files", onOpenBrowser
                     )
                     !permitted && settings.folder?.isTree == false && external == null -> EmptyState(
-                        "Media access is needed to show the files in this folder.", "Allow Media Access", onRequestPermission
+                        "Access to files is needed to show this folder. Allow All Files Access so you never have to choose files one by one.", "Allow All Files Access", onRequestPermission
                     )
                     mediaItems.isEmpty() -> EmptyState(
                         if (query.isNotBlank()) "No files match your search."
@@ -261,86 +261,29 @@ private fun BottomControlBar(
     onManage: () -> Unit,
     searchEnabled: Boolean
 ) {
-    val playback by vm.playback.collectAsStateWithLifecycle()
-    val settings by vm.settings.collectAsStateWithLifecycle()
-    val playing = playback.isPlaying
-    val interval = settings.seekIntervalSec
-
     // Order is fixed: Search, Previous, Rewind, Play/Pause, Forward, Next, Settings.
     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        val w = Modifier.weight(1f)
-        ControlButton(Icons.Default.Search, "Search", w, onClick = {
+        ControlButton(Icons.Default.Search, "Search", Modifier.weight(1f), onClick = {
             if (searchEnabled) onSearch() else Announcer.say("Search is turned off in Settings")
         })
-        ControlButton(
-            Icons.Default.SkipPrevious, "Previous", w,
-            longClickLabel = "Change repeat mode",
-            onLongClick = { vm.cycleRepeat() },
-            onClick = { PlayerController.previous() }
-        )
-        ControlButton(
-            Icons.Default.FastRewind, "Rewind $interval seconds", w,
-            longClickLabel = "Turn loop on or off",
-            onLongClick = { PlayerController.toggleLoop() },
-            onClick = { PlayerController.rewind() }
-        )
-        ControlButton(
-            if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
-            if (playing) "Pause" else "Play", w,
-            longClickLabel = "Open media management menu",
-            onLongClick = onManage,
-            onClick = { vm.playPause() }
-        )
-        ControlButton(
-            Icons.Default.FastForward, "Forward $interval seconds", w,
-            longClickLabel = "Change playback speed",
-            onLongClick = { PlayerController.cycleSpeed() },
-            onClick = { PlayerController.forward() }
-        )
-        ControlButton(
-            Icons.Default.SkipNext, "Next", w,
-            longClickLabel = "Open audio effects",
-            onLongClick = onEffects,
-            onClick = { PlayerController.next() }
-        )
-        ControlButton(Icons.Default.Settings, "Settings", w, onClick = onSettings)
+        TransportButtons(vm = vm, onEffects = onEffects, onManage = onManage)
+        ControlButton(Icons.Default.Settings, "Settings", Modifier.weight(1f), onClick = onSettings)
     }
 }
 
 @Composable
 private fun NowPlayingPanel(vm: MainViewModel, onOpenVideo: () -> Unit) {
-    val p by vm.playback.collectAsStateWithLifecycle()
-    var dragging by remember { mutableStateOf(false) }
-    var dragValue by remember { mutableStateOf(0f) }
-    val duration = p.durationMs.coerceAtLeast(1L)
-    val shown = if (dragging) dragValue else p.positionMs.toFloat().coerceIn(0f, duration.toFloat())
+    val p by vm.playbackLite.collectAsStateWithLifecycle()
     Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
         Column(Modifier.padding(12.dp)) {
-            Text(
-                p.title,
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.semantics { contentDescription = "Now ${if (p.isPlaying) "playing" else "selected"}: ${p.title}" }
-            )
+            Text(p.title, style = MaterialTheme.typography.titleMedium)
             val repeat = PlayerController.repeatName(p.repeatMode)
             Text(
-                "$repeat, speed ${PlayerController.formatSpeed(p.speed)}" + if (p.loopOn) ", loop on" else "",
+                "$repeat, speed ${PlayerController.formatSpeed(p.speed)}" + if (p.loopOn) ", A-B loop on" else "",
                 style = MaterialTheme.typography.bodyMedium
             )
             p.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            Slider(
-                value = shown,
-                onValueChange = { dragging = true; dragValue = it },
-                onValueChangeFinished = { PlayerController.seekTo(dragValue.toLong()); dragging = false },
-                valueRange = 0f..duration.toFloat(),
-                modifier = Modifier.semantics {
-                    contentDescription = "Seek bar"
-                    stateDescription = "${Fmt.spoken(shown.toLong())} of ${Fmt.spoken(p.durationMs)}"
-                }
-            )
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(Fmt.duration(shown.toLong()), modifier = Modifier.semantics { contentDescription = "Current time ${Fmt.spoken(shown.toLong())}" })
-                Text(Fmt.duration(p.durationMs), modifier = Modifier.semantics { contentDescription = "Total duration ${Fmt.spoken(p.durationMs)}" })
-            }
+            SeekBar()
             if (p.hasVideo) {
                 OutlinedButton(onClick = onOpenVideo, modifier = Modifier.heightIn(min = 48.dp)) { Text("Open Video Screen") }
             }
@@ -405,14 +348,17 @@ private fun Thumbnail(entry: MediaEntry) {
         if (entry.kind == MediaKind.VIDEO && value == null) {
             value = withContext(Dispatchers.IO) {
                 try {
-                    val bmp: Bitmap? = if (Build.VERSION.SDK_INT >= 29) {
-                        ctx.contentResolver.loadThumbnail(entry.uri, Size(160, 120), null)
-                    } else if (entry.isMediaStore) {
-                        @Suppress("DEPRECATION")
-                        MediaStore.Video.Thumbnails.getThumbnail(
+                    val bmp: Bitmap? = when {
+                        entry.uri.scheme == "file" -> entry.uri.path?.let { path ->
+                            if (Build.VERSION.SDK_INT >= 29) android.media.ThumbnailUtils.createVideoThumbnail(java.io.File(path), Size(160, 120), null)
+                            else @Suppress("DEPRECATION") android.media.ThumbnailUtils.createVideoThumbnail(path, MediaStore.Video.Thumbnails.MINI_KIND)
+                        }
+                        Build.VERSION.SDK_INT >= 29 -> ctx.contentResolver.loadThumbnail(entry.uri, Size(160, 120), null)
+                        entry.isMediaStore -> @Suppress("DEPRECATION") MediaStore.Video.Thumbnails.getThumbnail(
                             ctx.contentResolver, ContentUris.parseId(entry.uri), MediaStore.Video.Thumbnails.MINI_KIND, null
                         )
-                    } else null
+                        else -> null
+                    }
                     bmp?.also { thumbCache.put(entry.id, it) }
                 } catch (_: Throwable) { null }
             }

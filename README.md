@@ -8,6 +8,14 @@ An accessible, offline audio and video player for Android.
 
 This project was written and checked by reading the code only. **It has not been compiled or run**, because the environment that created it had no Android SDK and no internet. The first GitHub Actions build is the real test. If it fails, open the failed run, copy the error lines, and fix or ask for help with those lines. Expect to possibly fix a few small compile errors.
 
+## Version 1.1.0 changes
+
+- Loop is now a real A-B loop, fully separate from Repeat Mode (before, loop without points acted like Repeat Current)
+- Audio and video screens share the same buttons and long-press actions, including files opened with Open With
+- Screen reader focus is steadier: the main screen no longer redraws while time ticks, time labels are hidden from the screen reader (the seek bar reports time), and track-change speech is off by default (Settings, Announce Playback Changes)
+- All Files Access support (Settings, All Files Access), so files are never chosen one by one
+- New folder browser: choose Audio or Video, folders only, tap a folder name to enter it, tick the check box to use it
+
 ## Features
 
 - Folder browser (internal and external storage, Show Root, Parent Folder, Select This Folder) plus the Android system folder picker
@@ -30,7 +38,7 @@ This project was written and checked by reading the code only. **It has not been
 | Button | Long press | Other way to do it |
 | --- | --- | --- |
 | Previous | Cycle repeat mode | Settings, Playback Options |
-| Rewind | Loop on/off | Settings, Playback Options |
+| Rewind | Set loop start, then loop end, then clear loop (A-B loop, separate from repeat) | Settings, Playback Options |
 | Play/Pause | Media management menu | Settings, Media Management |
 | Forward | Cycle playback speed | Settings, Playback Options |
 | Next | Audio effects | Settings, Audio Effects |

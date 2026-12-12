@@ -17,15 +17,15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 /** Media management menu opened by long-pressing Play/Pause. */
 @Composable
-fun ManageDialog(vm: MainViewModel, onDismiss: () -> Unit) {
+fun ManageDialog(vm: MainViewModel, onDismiss: () -> Unit, onSelectionStarted: () -> Unit = {}) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Media Management") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 ManageAction("Delete Current File") { onDismiss(); vm.requestDeleteCurrent() }
-                ManageAction("Select All") { onDismiss(); vm.selectAll() }
-                ManageAction("Select Multiple Files") { onDismiss(); vm.startSelection() }
+                ManageAction("Select All") { onDismiss(); vm.selectAll(); onSelectionStarted() }
+                ManageAction("Select Multiple Files") { onDismiss(); vm.startSelection(); onSelectionStarted() }
                 ManageAction("Delete Selected Files") { onDismiss(); vm.requestDeleteSelected() }
             }
         },

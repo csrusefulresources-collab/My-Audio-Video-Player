@@ -28,6 +28,7 @@ class SettingsRepository(context: Context) {
         val folderValue = stringPreferencesKey("folder_value")
         val folderName = stringPreferencesKey("folder_name")
         val repeat = intPreferencesKey("repeat_mode")
+        val announce = booleanPreferencesKey("announce_playback")
         val effects = stringPreferencesKey("effects_json")
         val presets = stringPreferencesKey("custom_presets_json")
     }
@@ -47,7 +48,8 @@ class SettingsRepository(context: Context) {
             searchEnabled = p[K.search] ?: true,
             loggingEnabled = p[K.logging] ?: true,
             folder = folder,
-            repeatMode = p[K.repeat] ?: 0
+            repeatMode = p[K.repeat] ?: 0,
+            announcePlayback = p[K.announce] ?: false
         )
     }
 
@@ -64,6 +66,7 @@ class SettingsRepository(context: Context) {
     suspend fun setSearch(v: Boolean) = put(K.search, v)
     suspend fun setLogging(v: Boolean) = put(K.logging, v)
     suspend fun setRepeat(v: Int) = put(K.repeat, v)
+    suspend fun setAnnounce(v: Boolean) = put(K.announce, v)
     suspend fun saveEffects(v: EffectsState) = put(K.effects, v.toJson())
     suspend fun savePresets(v: List<CustomPreset>) = put(K.presets, CustomPreset.listToJson(v))
 

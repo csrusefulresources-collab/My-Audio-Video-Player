@@ -35,15 +35,22 @@ fun SettingsScreen(
     onManage: () -> Unit,
     onLogs: () -> Unit,
     onAbout: () -> Unit,
-    onRequestNotifications: () -> Unit
+    onRequestNotifications: () -> Unit,
+    onRequestPermission: () -> Unit
 ) {
     val s by vm.settings.collectAsStateWithLifecycle()
+    val allFiles by vm.hasAllFiles.collectAsStateWithLifecycle()
     var showSort by remember { mutableStateOf(false) }
     var showInterval by remember { mutableStateOf(false) }
 
     ScreenScaffold("Settings", onBack) { pad ->
         Column(Modifier.padding(pad).verticalScroll(rememberScrollState())) {
             NavRow("Browse Folders and Files", "Choose the audio or video folder shown on the main screen.", onBrowse)
+            NavRow(
+                "All Files Access",
+                if (allFiles) "Allowed. You do not need to choose files one by one." else "Not allowed yet. Double tap to allow.",
+                onRequestPermission
+            )
             NavRow("Sort By", "Currently ${s.sortMode.label}.") { showSort = true }
             SwitchRow(
                 "Background Playback",
@@ -53,6 +60,11 @@ fun SettingsScreen(
                 vm.setBackground(it)
                 if (it) onRequestNotifications()
             }
+            SwitchRow(
+                "Announce Playback Changes",
+                "Speak the file name and Playing or Paused when playback changes. Off keeps your screen reader quiet.",
+                s.announcePlayback
+            ) { vm.setAnnouncePlayback(it) }
             NavRow("Set Rewind and Forward Interval", "Currently ${s.seekIntervalSec} seconds.") { showInterval = true }
             SwitchRow("Enable Search", "Show a search field on the main screen.", s.searchEnabled) { vm.setSearchEnabled(it) }
             NavRow("Playback Options", "Repeat mode, loop, A-B loop and playback speed.", onPlaybackOptions)

@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
 import android.provider.DocumentsContract
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
@@ -54,6 +55,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val settings: StateFlow<AppSettings> =
         settingsRepo.settings.stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
     val playback = PlayerController.state
+    /** Same as [playback] but without the position, so screens do not recompose every 150 ms. */
+    val playbackLite: StateFlow<com.mirnasir.myaudiovideoplayer.player.PlaybackUiState> =
+        PlayerController.state.map { it.copy(positionMs = 0L) }.distinctUntilChanged()
+            .stateIn(viewModelScope, SharingStarted.Eagerly, com.mirnasir.myaudiovideoplayer.player.PlaybackUiState())
     val effectsState = PlayerController.effectsState
     val effectSupport = PlayerController.effects.support
     val customPresets: StateFlow<List<CustomPreset>> =
@@ -64,6 +69,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val externalEntry = MutableStateFlow<MediaEntry?>(null)
     val query = MutableStateFlow("")
     val hasPermission = MutableStateFlow(false)
+    val hasAllFiles = MutableStateFlow(false)
     val message = MutableStateFlow<String?>(null)
     val selected = MutableStateFlow<Set<String>>(emptySet())
     val selectionMode = MutableStateFlow(false)
@@ -88,12 +94,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     init {
         refreshPermission()
         viewModelScope.launch {
-            combine(settings.map { it.folder }.distinctUntilChanged(), refreshTick, hasPermission) { f, _, p -> f to p }
+            combine(settings.map { it.folder }.distinctUntilChanged(), refreshTick, hasPermission, hasAllFiles) { f, _, p, _ -> f to p }
                 .collectLatest { (f, p) -> load(f, p) }
         }
         viewModelScope.launch {
             playback.map { it.currentId to it.title }.distinctUntilChanged().drop(1).collect { (id, title) ->
-                if (id != null && title.isNotBlank()) Announcer.say("Now playing $title")
+                if (id != null && title.isNotBlank() && settings.value.announcePlayback) Announcer.say("Now playing $title")
             }
         }
         viewModelScope.launch {
@@ -108,21 +114,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         else if (Build.VERSION.SDK_INT <= 28) arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE)
         else arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
 
+    fun allFilesGranted(): Boolean {
+        val ctx = getApplication<Application>()
+        return if (Build.VERSION.SDK_INT >= 30) Environment.isExternalStorageManager()
+        else ContextCompat.checkSelfPermission(ctx, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+    }
+
     fun refreshPermission() {
         val ctx = getApplication<Application>()
-        val granted = requiredPermissions().all { ContextCompat.checkSelfPermission(ctx, it) == PackageManager.PERMISSION_GRANTED }
+        val media = requiredPermissions().all { ContextCompat.checkSelfPermission(ctx, it) == PackageManager.PERMISSION_GRANTED }
+        val all = allFilesGranted()
+        if (hasAllFiles.value != all) {
+            hasAllFiles.value = all
+            AppLogger.i("Permission", "All files access: $all")
+        }
+        val granted = media || all
         if (hasPermission.value != granted) {
             hasPermission.value = granted
-            AppLogger.i("Permission", "Media permission granted: $granted")
+            AppLogger.i("Permission", "Media access granted: $granted")
         }
     }
 
     fun onPermissionResult() {
         refreshPermission()
-        if (!hasPermission.value) {
-            AppLogger.w("Permission", "Media permission was denied")
-            message.value = "Permission to read media files was denied. You can still use the system folder picker."
-        }
         refreshTick.value++
     }
 
@@ -138,17 +152,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (folder.isTree) {
                 val list = repo.listTreeFolder(Uri.parse(folder.value), folder.kind)
                 rawItems.value = list
-                var current = list
-                for (chunk in list.chunked(25)) {
-                    val enriched = chunk.map { e ->
-                        val m = repo.metadata(e.uri)
-                        e.copy(durationMs = m.durationMs, artist = m.artist, album = m.album)
-                    }.associateBy { it.id }
-                    current = current.map { enriched[it.id] ?: it }
-                    rawItems.value = current
-                }
+                enrichProgressively(list)
             } else if (permitted) {
-                rawItems.value = repo.listPathFolder(folder.value, folder.kind)
+                val fromStore = repo.listPathFolder(folder.value, folder.kind)
+                rawItems.value = fromStore
+                if (hasAllFiles.value) {
+                    // Direct file access also finds files that Android has not indexed yet.
+                    val fromFiles = repo.listFileFolder(folder.value, folder.kind)
+                    if (fromFiles.size > fromStore.size) {
+                        rawItems.value = fromFiles
+                        enrichProgressively(fromFiles)
+                    }
+                }
             } else {
                 message.value = "Allow media access to see files in the selected folder."
             }
@@ -160,6 +175,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             message.value = "Could not read the selected folder."
         } finally {
             loading.value = false
+        }
+    }
+
+    private suspend fun enrichProgressively(list: List<MediaEntry>) {
+        var current = list
+        for (chunk in list.chunked(25)) {
+            val enriched = chunk.map { e ->
+                val m = repo.metadata(e.uri)
+                e.copy(durationMs = m.durationMs, artist = m.artist, album = m.album)
+            }.associateBy { it.id }
+            current = current.map { enriched[it.id] ?: it }
+            rawItems.value = current
         }
     }
 
@@ -192,7 +219,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             return
         }
-        Announcer.say(if (PlayerController.player.playWhenReady) "Playing" else "Paused")
+        if (settings.value.announcePlayback) Announcer.say(if (PlayerController.player.playWhenReady) "Playing" else "Paused")
     }
 
     fun clearMessage() { message.value = null }
@@ -321,6 +348,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         AppLogger.i("Settings", "Seek interval $sec s")
     }
 
+    fun setAnnouncePlayback(on: Boolean) = viewModelScope.launch {
+        settingsRepo.setAnnounce(on)
+        Announcer.say(if (on) "Playback announcements on" else "Playback announcements off")
+    }
+
     fun setSearchEnabled(on: Boolean) = viewModelScope.launch {
         settingsRepo.setSearch(on)
         if (!on) query.value = ""
@@ -348,15 +380,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val browserPath = MutableStateFlow("")
     val browserKind = MutableStateFlow(MediaKind.AUDIO)
     val browserFolders = MutableStateFlow<List<BrowserFolder>>(emptyList())
-    val browserFiles = MutableStateFlow<List<MediaEntry>>(emptyList())
     val browserLoading = MutableStateFlow(false)
     private var index: FolderIndex? = null
 
-    fun openBrowser() {
-        val f = settings.value.folder
-        browserKind.value = f?.kind ?: MediaKind.AUDIO
-        browserPath.value = if (f != null && !f.isTree) f.value else ""
+    /** Starts browsing folders of one kind from the storage roots. */
+    fun startBrowse(kind: MediaKind) {
+        browserKind.value = kind
+        browserPath.value = ""
         index = null
+        Announcer.say(if (kind == MediaKind.AUDIO) "Audio folders" else "Video folders")
         refreshBrowser()
     }
 
@@ -385,9 +417,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val counts = idx.counts(kind)
                 val folders = withContext(Dispatchers.Default) { childFolders(counts, path) }
                 browserFolders.value = folders
-                browserFiles.value =
-                    if (path.isEmpty()) emptyList()
-                    else repo.listPathFolder(path, kind).sortedBy { it.name.lowercase(Locale.getDefault()) }
             } catch (c: CancellationException) {
                 throw c
             } catch (t: Throwable) {
@@ -434,8 +463,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun displayName(path: String): String =
         if (path.isEmpty()) "Storage Roots" else if (path == volumeRootOf(path)) volumeLabel(path) else path.substringAfterLast('/')
 
-    fun selectBrowserFolder(): Boolean {
-        val path = browserPath.value
+    fun selectBrowserFolder(): Boolean = selectFolder(browserPath.value)
+
+    fun selectFolder(path: String): Boolean {
         if (path.isEmpty()) {
             Announcer.say("Open a folder first, then select it")
             return false

@@ -45,7 +45,8 @@ data class AppSettings(
     val searchEnabled: Boolean = true,
     val loggingEnabled: Boolean = true,
     val folder: FolderSelection? = null,
-    val repeatMode: Int = 0
+    val repeatMode: Int = 0,
+    val announcePlayback: Boolean = false
 )
 
 data class MediaMeta(val durationMs: Long, val artist: String?, val album: String?)

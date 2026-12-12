@@ -10,7 +10,8 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.mirnasir.myaudiovideoplayer.accessibility.Announcer
 import com.mirnasir.myaudiovideoplayer.ui.AboutScreen
-import com.mirnasir.myaudiovideoplayer.ui.BrowserScreen
+import com.mirnasir.myaudiovideoplayer.ui.BrowserCategoryScreen
+import com.mirnasir.myaudiovideoplayer.ui.BrowserFoldersScreen
 import com.mirnasir.myaudiovideoplayer.ui.DeleteConfirmDialog
 import com.mirnasir.myaudiovideoplayer.ui.EffectsScreen
 import com.mirnasir.myaudiovideoplayer.ui.LogsScreen
@@ -26,6 +27,7 @@ object Routes {
     const val VIDEO = "video"
     const val SETTINGS = "settings"
     const val BROWSER = "browser"
+    const val BROWSER_FOLDERS = "browser_folders"
     const val EFFECTS = "effects"
     const val OPTIONS = "options"
     const val MANAGE = "manage"
@@ -74,7 +76,14 @@ fun AppRoot(
                 onRequestPermission = onRequestPermission
             )
         }
-        composable(Routes.VIDEO) { VideoScreen(vm) { nav.popBackStack() } }
+        composable(Routes.VIDEO) {
+            VideoScreen(
+                vm = vm,
+                onBack = { nav.popBackStack() },
+                onOpenEffects = { nav.navigate(Routes.EFFECTS) { launchSingleTop = true } },
+                onOpenSettings = { nav.navigate(Routes.SETTINGS) { launchSingleTop = true } }
+            )
+        }
         composable(Routes.SETTINGS) {
             SettingsScreen(
                 vm = vm,
@@ -85,11 +94,17 @@ fun AppRoot(
                 onManage = { nav.navigate(Routes.MANAGE) { launchSingleTop = true } },
                 onLogs = { nav.navigate(Routes.LOGS) { launchSingleTop = true } },
                 onAbout = { nav.navigate(Routes.ABOUT) { launchSingleTop = true } },
-                onRequestNotifications = onRequestNotifications
+                onRequestNotifications = onRequestNotifications,
+                onRequestPermission = onRequestPermission
             )
         }
         composable(Routes.BROWSER) {
-            BrowserScreen(
+            BrowserCategoryScreen(vm, onBack = { nav.popBackStack() }) {
+                nav.navigate(Routes.BROWSER_FOLDERS) { launchSingleTop = true }
+            }
+        }
+        composable(Routes.BROWSER_FOLDERS) {
+            BrowserFoldersScreen(
                 vm = vm,
                 onBack = { nav.popBackStack() },
                 onPickTree = onPickTree,

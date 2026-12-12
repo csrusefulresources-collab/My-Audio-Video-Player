@@ -5,7 +5,11 @@ import android.app.RecoverableSecurityException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.media.MediaScannerConnection
+import android.net.Uri
 import android.os.Bundle
+import android.os.Environment
+import android.provider.Settings
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import androidx.activity.ComponentActivity
@@ -38,7 +42,10 @@ class MainActivity : ComponentActivity() {
     private val vm: MainViewModel by viewModels()
 
     private val permissionLauncher =
-        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { vm.onPermissionResult() }
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+            vm.onPermissionResult()
+            requestAllFilesAccess()
+        }
     private val notificationLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             AppLogger.i("Permission", "Notification permission granted: $granted")
@@ -118,6 +125,23 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Opens the system screen where the user allows All Files Access once. */
+    private fun requestAllFilesAccess() {
+        if (Build.VERSION.SDK_INT >= 30 && !Environment.isExternalStorageManager()) {
+            try {
+                startActivity(
+                    Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName"))
+                )
+            } catch (t: Throwable) {
+                try {
+                    startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                } catch (t2: Throwable) {
+                    AppLogger.e("Permission", "Could not open the All Files Access screen", t2)
+                }
+            }
+        }
+    }
+
     private fun requestNotificationPermission() {
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -147,26 +171,34 @@ class MainActivity : ComponentActivity() {
             finishDelete()
             return
         }
-        if (Build.VERSION.SDK_INT >= 30) {
-            try {
-                val request = MediaStore.createDeleteRequest(contentResolver, store.map { it.uri })
-                modernBatch = store
-                deleteLauncher.launch(IntentSenderRequest.Builder(request.intentSender).build())
-            } catch (t: Throwable) {
-                failedCount += store.size
-                AppLogger.e("Delete", "Could not start the delete request", t)
-                finishDelete()
-            }
+        if (Build.VERSION.SDK_INT >= 30 && !vm.allFilesGranted()) {
+            launchModernDelete(store)
         } else {
             legacyQueue.addAll(store)
             processLegacyQueue()
         }
     }
 
+    private fun launchModernDelete(store: List<MediaEntry>) {
+        try {
+            val request = MediaStore.createDeleteRequest(contentResolver, store.map { it.uri })
+            modernBatch = store
+            deleteLauncher.launch(IntentSenderRequest.Builder(request.intentSender).build())
+        } catch (t: Throwable) {
+            failedCount += store.size
+            AppLogger.e("Delete", "Could not start the delete request", t)
+            finishDelete()
+        }
+    }
+
     private fun deleteOther(e: MediaEntry) {
         when {
             e.isTreeDocument -> if (!DocumentsContract.deleteDocument(contentResolver, e.uri)) throw IOException("Delete failed")
-            e.uri.scheme == "file" -> if (!File(e.uri.path ?: "").delete()) throw IOException("Delete failed")
+            e.uri.scheme == "file" -> {
+                val path = e.uri.path ?: ""
+                if (!File(path).delete()) throw IOException("Delete failed")
+                MediaScannerConnection.scanFile(this, arrayOf(path), null, null)
+            }
             else -> if (contentResolver.delete(e.uri, null, null) <= 0) throw IOException("Delete failed")
         }
     }
@@ -195,6 +227,12 @@ class MainActivity : ComponentActivity() {
             } catch (se: SecurityException) {
                 if (Build.VERSION.SDK_INT >= 29 && se is RecoverableSecurityException) {
                     deleteLauncher.launch(IntentSenderRequest.Builder(se.userAction.actionIntent.intentSender).build())
+                    return
+                }
+                if (Build.VERSION.SDK_INT >= 30) {
+                    val rest = legacyQueue.toList()
+                    legacyQueue.clear()
+                    launchModernDelete(rest)
                     return
                 }
                 AppLogger.e("Delete", "Permission problem while deleting", se)
